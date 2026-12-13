@@ -451,7 +451,7 @@ pre{white-space:pre-wrap}
 (function(){
 'use strict';
 
-const BASE_VERSION="lista-flv-real-v6";
+const BASE_VERSION="lista-flv-real-v7";
 const baseFLV=[
 {cod:"1124",nome:"ABACATE",tipo:"KG",fator:20},{cod:"1125",nome:"ABACAXI",tipo:"UN",fator:12},
 {cod:"1129",nome:"ABOBORA ITALIA",tipo:"KG",fator:16},{cod:"1130",nome:"ABOBORA JAPONESA",tipo:"KG",fator:1},
@@ -2015,13 +2015,19 @@ async function compartilharFoto(tipo,index,btn){
 }
 
 // ===== TRATATIVA (ENVIO) =====
+// Procura o produto primeiro pelo código exato e só depois pelo nome (evita pegar outro produto parecido)
+function acharProdutoTratativa(cod,nome){
+  const lista=getProdutos();const c=String(cod||'').trim();const n=String(nome||'').trim().toUpperCase();
+  return (c&&lista.find(p=>String(p.cod||'').trim()===c))||lista.find(p=>String(p.nome||'').trim().toUpperCase()===n)||null;
+}
+
 function salvarTratativa(){
   const produto=el('produto').value.trim();const cod=el('cod').value.trim();
   const chegou=el('chegou').value.trim();const quebraQtd=el('quebra').value.trim();
   if(!produto||!cod){showToast('Preencha produto e código.');return;}
   if(!chegou||!quebraQtd){showToast('Preencha Qtd Chegou e Qtd Quebra.');return;}
   const agora=new Date();const dataFormatada=agora.toLocaleDateString('pt-BR');const horaFormatada=agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-  const _prodTrat=getProdutos().find(p=>p.cod===cod||p.nome===produto);const _tipoTrat=(_prodTrat&&_prodTrat.tipo)||'KG';
+  const _prodTrat=acharProdutoTratativa(cod,produto);const _tipoTrat=(_prodTrat&&_prodTrat.tipo)||'KG';
   textoFinal=`Cód: ${cod}\n${produto}\nData: ${dataFormatada}\nQtd Chegou: ${chegou} ${_tipoTrat}\nQtd Quebra: ${quebraQtd} ${_tipoTrat}`;
   el('texto').innerText=textoFinal;montarFotosEnvio();
   const _btnEnv=el('btnEnviarTexto');_btnEnv.textContent='ENVIAR TEXTO';_btnEnv.classList.remove('enviado');_btnEnv.disabled=false;
@@ -2042,7 +2048,7 @@ function finalizarTratativa(){
   const linhas=textoFinal.split('\n');
   const codLinha=(linhas[0]||'').replace('Cód:','').trim();const nomeProduto=(linhas[1]||'').trim();
   const chegouLinha=(linhas[3]||'').replace('Qtd Chegou:','').trim().split(' ')[0];const quebraLinha=(linhas[4]||'').replace('Qtd Quebra:','').trim().split(' ')[0];
-  const produtos=getProdutos();const prod=produtos.find(p=>p.cod===codLinha||p.nome===nomeProduto)||{};
+  const prod=acharProdutoTratativa(codLinha,nomeProduto)||{};
   const quebras=getQuebras();const indexOrigem=tratativaOrigemQuebraId?quebras.findIndex(q=>q.id===tratativaOrigemQuebraId):-1;
   const registroAtual=indexOrigem!==-1?quebras[indexOrigem]:{};
   const custoUnit=numeroBR(prod.custo||registroAtual.custoUnitario||0);const qtdQuebra=numeroBR(quebraLinha||0);
