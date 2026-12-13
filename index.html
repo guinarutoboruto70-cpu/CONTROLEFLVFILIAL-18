@@ -1826,14 +1826,32 @@ function periodoVenda(dataISO){
   if(dia>=28||dia<=5)return'pico';
   return dia<=15?'meio':'fraco';
 }
+const NOMES_DIA_SEMANA=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
 function estimarVenda(dataISO){
   const periodo=periodoVenda(dataISO);
-  const reais=getVendas()
-    .filter(v=>!v.estimada&&periodoVenda(v.data)===periodo&&numeroBR(v.valor||0)>0)
+  const reaisTodas=getVendas().filter(v=>!v.estimada&&numeroBR(v.valor||0)>0)
+    .map(v=>({data:v.data,valor:numeroBR(v.valor),per:periodoVenda(v.data)}));
+  // 1) média do período (últimas 10 vendas reais do mesmo período)
+  const doPeriodo=reaisTodas.filter(v=>v.per===periodo)
     .sort((a,b)=>a.data.localeCompare(b.data)).slice(-10);
-  if(reais.length<3)return{valor:VENDA_BASE_PERIODO[periodo],periodo,amostras:reais.length};
-  const media=reais.reduce((t,v)=>t+numeroBR(v.valor),0)/reais.length;
-  return{valor:media,periodo,amostras:reais.length};
+  const mediaPeriodo=doPeriodo.length<3?VENDA_BASE_PERIODO[periodo]
+    :doPeriodo.reduce((t,v)=>t+v.valor,0)/doPeriodo.length;
+  // 2) ajuste do dia da semana: quanto esse dia costuma vender acima/abaixo da média do seu período
+  const mediaPorPeriodo={};
+  ['pico','meio','fraco'].forEach(p=>{
+    const l=reaisTodas.filter(v=>v.per===p);
+    if(l.length>=3)mediaPorPeriodo[p]=l.reduce((t,v)=>t+v.valor,0)/l.length;
+  });
+  const dow=new Date(dataISO+'T12:00:00').getDay();
+  const razoes=reaisTodas
+    .filter(v=>new Date(v.data+'T12:00:00').getDay()===dow&&mediaPorPeriodo[v.per])
+    .map(v=>v.valor/mediaPorPeriodo[v.per]);
+  let indice=1;
+  if(razoes.length>=2){
+    indice=razoes.reduce((t,r)=>t+r,0)/razoes.length;
+    indice=Math.min(1.15,Math.max(0.85,indice));
+  }
+  return{valor:mediaPeriodo*indice,periodo,amostras:doPeriodo.length,indice,diaSemana:NOMES_DIA_SEMANA[dow],amostrasDia:razoes.length};
 }
 function estimarVendaDoDia(){
   const data=el('dataVenda').value||hojeISO();
@@ -1841,7 +1859,8 @@ function estimarVendaDoDia(){
   el('valorVenda').value=formatarNumeroBR(r.valor,2);
   el('vendaEstimada').checked=true;
   const nomes={pico:'pico (28 a 5)',meio:'meio (6 a 15)',fraco:'fraco (16 a 27)'};
-  el('msgVenda').textContent=`Estimativa do período ${nomes[r.periodo]}: ${r.amostras<3?'valor base':'média de '+r.amostras+' vendas reais'}. Toque em SALVAR VENDA para guardar.`;
+  const ajuste=r.amostrasDia>=2?` Ajuste de ${r.diaSemana}: ${r.indice>=1?'+':''}${((r.indice-1)*100).toFixed(1).replace('.',',')}%.`:'';
+  el('msgVenda').textContent=`Estimativa do período ${nomes[r.periodo]}: ${r.amostras<3?'valor base':'média de '+r.amostras+' vendas reais'}.${ajuste} Toque em SALVAR VENDA para guardar.`;
 }
 
 // Preenche, no mês da data escolhida, os dias sem venda com valor estimado.
