@@ -313,6 +313,7 @@ pre{white-space:pre-wrap}
 <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:#ffcc00;"><input type="checkbox" id="vendaEstimada" style="width:auto;margin:0;"> Valor estimado (base)</label>
 <button id="btnEstimarVenda" class="btn">📊 ESTIMAR VENDA DO DIA</button>
 <button id="btnSalvarVenda" class="btn">SALVAR VENDA</button>
+<button id="btnPreencherMes" class="btn" style="background:linear-gradient(135deg,#444,#666);color:#fff;">🗓️ PREENCHER DIAS SEM VENDA (ESTIMADA)</button>
 <div id="msgVenda" class="status"></div>
 <h2>Vendas Salvas</h2>
 <div id="listaVendas"></div>
@@ -344,7 +345,8 @@ pre{white-space:pre-wrap}
 <button id="voltarDashboard" class="btn">← VOLTAR</button>
 <h2>Dashboard</h2>
 <input id="dashMes" type="month" style="margin-bottom:12px;">
-<div class="card"><div style="font-size:18px;">Venda Total</div><h1 id="dashVenda">R$ 0,00</h1></div>
+<div class="card" style="border-left:6px solid #ffcc00;"><div style="font-size:18px;">Venda do Dia <span id="dashVendaDiaData" style="font-size:14px;color:#aaa;"></span></div><h1 id="dashVendaDia">R$ 0,00</h1><div id="dashVendaDiaInfo" style="font-size:14px;color:#ccc;"></div></div>
+<div class="card"><div style="font-size:18px;">Venda Total do Mês</div><h1 id="dashVenda">R$ 0,00</h1></div>
 <div class="card" style="border-left:6px solid #ff4444;"><div style="font-size:18px;">Quebra Bruta</div><h1 id="dashQuebra">R$ 0,00</h1></div>
 <div class="card" style="border-left:6px solid #00c853;"><div style="font-size:18px;">Tratativas Aprovadas</div><h1 id="dashTratativas">R$ 0,00</h1></div>
 <div class="card" style="border-left:6px solid #ffcc00;"><div style="font-size:18px;">Quebra Líquida</div><h1 id="dashLiquida">R$ 0,00</h1></div>
@@ -1465,6 +1467,18 @@ function renderDashboard(){
   const indice=vendaTotal>0?((quebraLiquida/vendaTotal)*100):0;
   const dashTrat=Math.max(quebraBruta-quebraLiquida,0);
   el('dashVenda').textContent=dinheiroBR(vendaTotal);
+  (function(){
+    const hoje=hojeISO();
+    const doDia=getVendas().filter(v=>v.data===hoje);
+    const total=doDia.reduce((t,v)=>t+numeroBR(v.valor||0),0);
+    el('dashVendaDiaData').textContent='('+hoje.slice(8,10)+'/'+hoje.slice(5,7)+')';
+    el('dashVendaDia').textContent=dinheiroBR(total);
+    if(doDia.length){
+      el('dashVendaDiaInfo').textContent=doDia.every(v=>v.estimada)?'Valor estimado':'Valor lançado';
+    }else{
+      el('dashVendaDiaInfo').textContent='Sem venda lançada hoje. Estimativa: '+dinheiroBR(estimarVenda(hoje).valor)+' (não salva)';
+    }
+  })();
   el('dashQuebra').textContent=dinheiroBR(quebraBruta);
   const dashTrEl=el('dashTratativas');if(dashTrEl)dashTrEl.textContent=dinheiroBR(dashTrat);
   el('dashLiquida').textContent=dinheiroBR(quebraLiquida);
@@ -1830,6 +1844,33 @@ function estimarVendaDoDia(){
   el('msgVenda').textContent=`Estimativa do período ${nomes[r.periodo]}: ${r.amostras<3?'valor base':'média de '+r.amostras+' vendas reais'}. Toque em SALVAR VENDA para guardar.`;
 }
 
+// Preenche, no mês da data escolhida, os dias sem venda com valor estimado.
+// Mês atual: do dia 1 até ontem. Mês passado: o mês inteiro. Mês futuro: nada.
+function preencherMesComEstimativa(){
+  const hoje=hojeISO();
+  const mes=(el('dataVenda').value||hoje).slice(0,7);
+  const mesHoje=hoje.slice(0,7);
+  const [ano,m]=mes.split('-').map(Number);
+  let limite=new Date(ano,m,0).getDate();
+  if(mes===mesHoje)limite=Number(hoje.slice(8,10))-1;
+  else if(mes>mesHoje)limite=0;
+  const lista=getVendas();
+  const comVenda=new Set(lista.filter(v=>String(v.data).slice(0,7)===mes).map(v=>v.data));
+  const faltando=[];
+  for(let d=1;d<=limite;d++){
+    const iso=mes+'-'+String(d).padStart(2,'0');
+    if(!comVenda.has(iso))faltando.push(iso);
+  }
+  if(!faltando.length){el('msgVenda').textContent='Não há dias sem venda em '+mes.slice(5)+'/'+mes.slice(0,4)+'.';return;}
+  if(!confirm(`Preencher ${faltando.length} dia(s) sem venda de ${mes.slice(5)}/${mes.slice(0,4)} com valor ESTIMADO?\n\nDias já lançados não serão alterados.`))return;
+  faltando.forEach(iso=>{
+    const r=estimarVenda(iso);
+    lista.push({id:Date.now().toString()+'_'+iso,data:iso,valor:r.valor.toFixed(2),estimada:true});
+  });
+  setVendas(lista);limparCamposVenda();renderListaVendas();atualizarGrafico();
+  el('msgVenda').textContent=faltando.length+' dia(s) preenchidos com estimativa. Troque pelo valor real quando tiver.';
+}
+
 function salvarVenda(){
   const data=el('dataVenda').value||hojeISO();
   const numero=numeroMoedaBR(el('valorVenda').value);
@@ -2166,6 +2207,7 @@ function bind(){
   el('valorVenda').addEventListener('blur',formatarCampoVenda);
   el('btnSalvarVenda').addEventListener('click',()=>{showToast('Salvando venda...');salvarVenda();});
   el('btnEstimarVenda').addEventListener('click',estimarVendaDoDia);
+  el('btnPreencherMes').addEventListener('click',preencherMesComEstimativa);
 
   // Fotos
   el('fotoProd').addEventListener('change',e=>addFotos(e,'prod'));
