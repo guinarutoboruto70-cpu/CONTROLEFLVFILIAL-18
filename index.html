@@ -310,6 +310,8 @@ pre{white-space:pre-wrap}
 <h2>💰 Venda do Dia</h2>
 <input id="dataVenda" type="date">
 <input id="valorVenda" placeholder="Valor da venda FLV" inputmode="decimal">
+<label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:#ffcc00;"><input type="checkbox" id="vendaEstimada" style="width:auto;margin:0;"> Valor estimado (base)</label>
+<button id="btnEstimarVenda" class="btn">📊 ESTIMAR VENDA DO DIA</button>
 <button id="btnSalvarVenda" class="btn">SALVAR VENDA</button>
 <div id="msgVenda" class="status"></div>
 <h2>Vendas Salvas</h2>
@@ -1800,7 +1802,33 @@ function gerarPDFRelatorio(){
 
 // ===== VENDA DO DIA =====
 function abrirVendaDia(){el('dataVenda').value=hojeISO();limparCamposVenda();renderListaVendas();ir(11);}
-function limparCamposVenda(){vendaEditandoId=null;el('valorVenda').value='';el('btnSalvarVenda').textContent='SALVAR VENDA';el('msgVenda').textContent='';}
+function limparCamposVenda(){vendaEditandoId=null;el('valorVenda').value='';if(el('vendaEstimada'))el('vendaEstimada').checked=false;el('btnSalvarVenda').textContent='SALVAR VENDA';el('msgVenda').textContent='';}
+
+// ----- Estimativa da venda (períodos de movimento) -----
+// pico: dia 28 até dia 5 | meio: 6 a 15 | fraco: 16 a 27
+const VENDA_BASE_PERIODO={pico:40000,meio:34500,fraco:30000};
+function periodoVenda(dataISO){
+  const dia=Number(String(dataISO).slice(8,10));
+  if(dia>=28||dia<=5)return'pico';
+  return dia<=15?'meio':'fraco';
+}
+function estimarVenda(dataISO){
+  const periodo=periodoVenda(dataISO);
+  const reais=getVendas()
+    .filter(v=>!v.estimada&&periodoVenda(v.data)===periodo&&numeroBR(v.valor||0)>0)
+    .sort((a,b)=>a.data.localeCompare(b.data)).slice(-10);
+  if(reais.length<3)return{valor:VENDA_BASE_PERIODO[periodo],periodo,amostras:reais.length};
+  const media=reais.reduce((t,v)=>t+numeroBR(v.valor),0)/reais.length;
+  return{valor:media,periodo,amostras:reais.length};
+}
+function estimarVendaDoDia(){
+  const data=el('dataVenda').value||hojeISO();
+  const r=estimarVenda(data);
+  el('valorVenda').value=formatarNumeroBR(r.valor,2);
+  el('vendaEstimada').checked=true;
+  const nomes={pico:'pico (28 a 5)',meio:'meio (6 a 15)',fraco:'fraco (16 a 27)'};
+  el('msgVenda').textContent=`Estimativa do período ${nomes[r.periodo]}: ${r.amostras<3?'valor base':'média de '+r.amostras+' vendas reais'}. Toque em SALVAR VENDA para guardar.`;
+}
 
 function salvarVenda(){
   const data=el('dataVenda').value||hojeISO();
@@ -1809,10 +1837,10 @@ function salvarVenda(){
   const valor=numero.toFixed(2);const lista=getVendas();
   if(vendaEditandoId){
     const index=lista.findIndex(v=>v.id===vendaEditandoId);
-    if(index!==-1){lista[index].data=data;lista[index].valor=valor;}
+    if(index!==-1){lista[index].data=data;lista[index].valor=valor;lista[index].estimada=el('vendaEstimada').checked;}
     setVendas(lista);limparCamposVenda();renderListaVendas();atualizarGrafico();el('msgVenda').textContent='Venda alterada com sucesso.';return;
   }
-  lista.push({id:Date.now().toString(),data,valor});
+  lista.push({id:Date.now().toString(),data,valor,estimada:el('vendaEstimada').checked});
   setVendas(lista);limparCamposVenda();renderListaVendas();atualizarGrafico();el('msgVenda').textContent='Venda salva com sucesso.';
 }
 
@@ -1823,7 +1851,7 @@ function renderListaVendas(){
   if(lista.length===0){container.innerHTML='<div class="card">Nenhuma venda lançada.</div>';return;}
   lista.forEach(venda=>{
     const card=document.createElement('div');card.className='card';
-    const info=document.createElement('div');info.innerHTML=`<b>${venda.data}</b><br>Venda FLV: ${dinheiroBR(venda.valor)}`;
+    const info=document.createElement('div');info.innerHTML=`<b>${venda.data}</b><br>Venda FLV: ${dinheiroBR(venda.valor)}${venda.estimada?' <span style="color:#ffcc00;">(estimada)</span>':''}`;
     const editar=document.createElement('button');editar.className='btn-icon edit-icon';editar.innerHTML='✏️';
     editar.addEventListener('click',()=>editarVenda(venda.id));
     const excluir=document.createElement('button');excluir.className='btn-icon delete-icon';excluir.innerHTML='🗑️';
@@ -1834,7 +1862,7 @@ function renderListaVendas(){
 
 function editarVenda(id){
   const venda=getVendas().find(v=>v.id===id);if(!venda)return;
-  vendaEditandoId=id;el('dataVenda').value=venda.data;
+  vendaEditandoId=id;el('dataVenda').value=venda.data;el('vendaEstimada').checked=!!venda.estimada;
   el('valorVenda').value=formatarNumeroBR(numeroBR(venda.valor),2);
   el('btnSalvarVenda').textContent='SALVAR ALTERAÇÃO';el('msgVenda').textContent='Editando venda.';
   window.scrollTo({top:0,behavior:'smooth'});
@@ -2137,6 +2165,7 @@ function bind(){
   el('valorVenda').addEventListener('input',()=>formatarMoedaCentavosCampo(el('valorVenda')));
   el('valorVenda').addEventListener('blur',formatarCampoVenda);
   el('btnSalvarVenda').addEventListener('click',()=>{showToast('Salvando venda...');salvarVenda();});
+  el('btnEstimarVenda').addEventListener('click',estimarVendaDoDia);
 
   // Fotos
   el('fotoProd').addEventListener('change',e=>addFotos(e,'prod'));
